@@ -494,7 +494,8 @@ if [ "$APPIMAGE_PACKAGING" != pack ]; then
 fi
 
 if [ "$APPIMAGE_PACKAGING" = build ]; then
-    prepare_appdir_for_appimagetool "$APPDIR" com.raspberrypi.rpi-imager
+    # UNRAID: the desktop entry is installed under the branded bundle id.
+    prepare_appdir_for_appimagetool "$APPDIR" "$IMAGER_BUNDLE_ID"
     echo "create-appimage: build stage complete (AppDir at $APPDIR)"
     exit 0
 fi
@@ -532,7 +533,7 @@ else
 fi
 elif [ -n "${APPIMAGETOOL:-}" ] && [ -f "$APPIMAGETOOL" ]; then
     appimage_pack_with_tool "$APPIMAGETOOL" "$APPDIR" "$OUTPUT_FILE" \
-        "$ARCH" "$TOOL_ARCH" com.raspberrypi.rpi-imager || exit 1
+        "$ARCH" "$TOOL_ARCH" "$IMAGER_BUNDLE_ID" || exit 1
 else
     echo "Error: no AppImage tooling available for $ARCH" >&2
     exit 1

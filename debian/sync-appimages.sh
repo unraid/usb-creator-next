@@ -18,8 +18,14 @@ DEST="$APPIMAGE_ROOT/$ARCH"
 pick_in_dir() {
 	_dir=$1
 	_pattern=$2
+	# UNRAID: skip symlinks. create-appimage.sh leaves unversioned ones beside
+	# the real output, and the brand-neutral desktop pattern below matches them.
 	# shellcheck disable=SC2086
-	ls -1t $_dir/$_pattern 2>/dev/null | head -1
+	ls -1t $_dir/$_pattern 2>/dev/null | while IFS= read -r _f; do
+		[ -L "$_f" ] && continue
+		printf '%s\n' "$_f"
+		break
+	done
 }
 
 IMG_ARCH=$(deb_to_image_arch "$ARCH")
@@ -47,12 +53,15 @@ copy_one() {
 	echo "sync-appimages: $dest_name -> $DEST/$(basename "$src")"
 }
 
-DESKTOP=$(pick_in_dir "$SRC_DIR" "Raspberry_Pi_Imager-*-desktop-${IMG_ARCH}.AppImage")
+# UNRAID: the desktop AppImage is named after the brand (IMAGER_APPIMAGE_NAME),
+# so match on the suffix rather than repeating the product name here. The CLI
+# build is not rebranded and keeps upstream's name.
+DESKTOP=$(pick_in_dir "$SRC_DIR" "*-desktop-${IMG_ARCH}.AppImage")
 CLI=$(pick_in_dir "$SRC_DIR" "Raspberry_Pi_Imager-*-cli-${IMG_ARCH}.AppImage")
 
 # Fall back to files already placed in the cache directory.
 if [ -z "$DESKTOP" ]; then
-	DESKTOP=$(pick_in_dir "$DEST" "Raspberry_Pi_Imager-*-desktop-${IMG_ARCH}.AppImage")
+	DESKTOP=$(pick_in_dir "$DEST" "*-desktop-${IMG_ARCH}.AppImage")
 fi
 if [ -z "$CLI" ]; then
 	CLI=$(pick_in_dir "$DEST" "Raspberry_Pi_Imager-*-cli-${IMG_ARCH}.AppImage")

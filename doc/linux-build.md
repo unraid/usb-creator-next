@@ -29,7 +29,7 @@ we ship and `liburing` 2.2+, yet old enough that the resulting AppImages and
 On the build host:
 
 ```sh
-sudo apt install mmdebstrap dpkg-dev git curl file xz-utils
+sudo apt install mmdebstrap dpkg-dev git curl file gnupg xz-utils
 ```
 
 (`dput` as well, if you set `DPUT_HOST`. Everything else the build needs is
