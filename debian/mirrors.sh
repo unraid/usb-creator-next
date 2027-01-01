@@ -120,6 +120,8 @@ mmdebstrap_stage_hook_tree() {
 		install -m 0755 "$TOP/debian/$_f" "$_dest/debian/$_f"
 	done
 	cp -a "$TOP/debian/chroot-apt" "$_dest/debian/"
+	# The customize hook installs the archive keys into the chroot from here.
+	cp -a "$(keyring_cache_dir)" "$_dest/keyrings"
 	chmod -R a+rX "$_dest"
 	printf '%s\n' "$_dest"
 }
