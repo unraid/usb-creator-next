@@ -402,7 +402,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            curl dpkg-dev file git gnupg mmdebstrap uidmap xz-utils \
+            curl dpkg-dev file git gnupg libglib2.0-0t64 mmdebstrap uidmap xz-utils \
             libegl1 libfontconfig1 libgl1 libopengl0 libwayland-cursor0 \
             libwayland-egl1 libxkbcommon-x11-0 xauth xvfb
           # Ubuntu 24.04 denies mounts in unprivileged user namespaces, which is
@@ -428,7 +428,8 @@ jobs:
           find . -maxdepth 1 -name '*-desktop-aarch64.AppImage' -type f -exec cp {} dist/ \;
           ls -l dist/
 
-      # The QEMU E2E job covers x86_64 only, so start the packaged app here.
+      # Fails in a minute if the packaged app cannot start; the full journey is
+      # the next job.
       - name: Capture native UI smoke evidence
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
@@ -454,3 +455,64 @@ jobs:
           name: linux-appimage-aarch64
           path: dist/*.AppImage
           if-no-files-found: error
+
+  # The QEMU journey of e2e-qemu.yml, on arm64. It is here because it takes the
+  # AppImage from the job above: building a second one would mean building Qt
+  # again. Its screenshots are evidence only; the x86_64 job's are the ones that
+  # go to the documentation.
+  #
+  # GitHub's arm64 runners have no KVM, so the guest is emulated. --preinstall
+  # makes that bearable: it installs the guest's packages before booting it.
+  e2e-linux-arm64:
+    name: Linux QEMU USB write (aarch64)
+    needs: linux-arm64
+    # A release must not wait for an emulated VM; main has already run this.
+    if: ${{ !inputs.signed }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install E2E dependencies
+        timeout-minutes: 20
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cloud-guest-utils cloud-image-utils curl ipxe-qemu mtools parted \
+            qemu-efi-aarch64 qemu-system-arm qemu-utils zip
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-appimage-aarch64
+          path: dist
+
+      - name: Create test images
+        run: |
+          ./src/unraid/tools/make-dev-image.sh
+          python3 e2e/qemu/make-backup-fixture.py build/unraid-backup.zip
+
+      - name: Run QEMU USB write journey
+        env:
+          USB_CREATOR_CAPTURE_ID: ${{ github.sha }}-${{ github.run_id }}
+        run: |
+          e2e/qemu/run.sh --appimage dist/*.AppImage --dev-image build/unraid-dev-image.zip \
+            --preinstall
+
+      - name: Restore Custom backup through the file picker
+        env:
+          USB_CREATOR_CAPTURE_ID: ${{ github.sha }}-${{ github.run_id }}-backup
+        run: |
+          e2e/qemu/run.sh --appimage dist/*.AppImage --custom-backup build/unraid-backup.zip \
+            --artifacts build/e2e-custom-backup --preinstall
+
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-usb-e2e-evidence-aarch64
+          path: |
+            build/e2e-*/**/*.log
+            build/e2e-*/**/*.jsonl
+            build/e2e-*/**/*.txt
+            build/e2e-*/**/screenshots/*.png
+          if-no-files-found: warn

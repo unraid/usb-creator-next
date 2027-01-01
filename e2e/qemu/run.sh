@@ -9,12 +9,18 @@ dev_image=
 backup_zip=
 ready_metadata=
 customization=skip
+preinstall=
 artifacts_root="$repo_root/build/e2e-qemu"
 cache=${USB_CREATOR_E2E_CACHE:-"$HOME/.cache/unraid-usb-creator-e2e"}
 
 usage() {
     cat <<'EOF'
-usage: e2e/qemu/run.sh --appimage PATH (--dev-image PATH | --custom-backup ZIP) [--ready-metadata IMAGE_JSON] [--customize] [--artifacts PATH]
+usage: e2e/qemu/run.sh --appimage PATH (--dev-image PATH | --custom-backup ZIP) [--ready-metadata IMAGE_JSON] [--customize] [--preinstall] [--artifacts PATH]
+
+--preinstall  Install the guest's packages into a copy of its disk image before
+              it boots, through sudo and a loop device. For a host without KVM,
+              where installing them inside the guest takes 15 minutes or more.
+              The host must have the guest's architecture.
 EOF
 }
 
@@ -23,6 +29,7 @@ while [[ $# -gt 0 ]]; do
         --appimage) appimage=${2:?}; shift 2 ;;
         --ready-metadata) ready_metadata=${2:?}; shift 2 ;;
         --customize) customization=customized; shift ;;
+        --preinstall) preinstall=1; shift ;;
         --dev-image) dev_image=${2:?}; shift 2 ;;
         --custom-backup) backup_zip=${2:?}; shift 2 ;;
         --artifacts) artifacts_root=${2:?}; shift 2 ;;
@@ -42,8 +49,15 @@ fi
 test -f "$dev_image" || { echo "Development image not found: $dev_image" >&2; exit 2; }
 [[ "$customization" == skip || -n "$ready_metadata" ]] || { echo '--customize requires --ready-metadata' >&2; exit 2; }
 
+# The guest has the AppImage's architecture: e_machine in its ELF header.
+case "$(od -An -tu2 -j18 -N2 "$appimage" | tr -d ' ')" in
+    62) guest_arch=x86_64; image_arch=amd64 ;;
+    183) guest_arch=aarch64; image_arch=arm64 ;;
+    *) echo "Not an x86_64 or aarch64 AppImage: $appimage" >&2; exit 2 ;;
+esac
+
 for command in cloud-localds curl mcopy mdir mlabel parted qemu-img \
-    qemu-system-x86_64 scp sha256sum ssh ssh-keygen; do
+    "qemu-system-$guest_arch" scp sha256sum ssh ssh-keygen; do
     command -v "$command" >/dev/null || {
         echo "Missing required command: $command" >&2
         exit 2
@@ -60,7 +74,7 @@ artifacts_root=$(cd "$artifacts_root" && pwd)
 artifacts="$artifacts_root/run-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir "$artifacts"
 
-base_name=noble-server-cloudimg-amd64.img
+base_name=noble-server-cloudimg-$image_arch.img
 base_url="https://cloud-images.ubuntu.com/noble/current/$base_name"
 checksums_url="https://cloud-images.ubuntu.com/noble/current/SHA256SUMS"
 base_image="$cache/$base_name"
@@ -74,6 +88,25 @@ if [[ ! -f "$base_image" ]]; then
     actual=$(sha256sum "$tmp_download" | awk '{print $1}')
     test "$actual" = "$expected" || { echo "Ubuntu image checksum mismatch" >&2; exit 3; }
     mv "$tmp_download" "$base_image"
+fi
+
+packages=(at-spi2-core dbus-x11 dosfstools imagemagick libegl1 libfuse2t64 libgl1
+    libopengl0 libxcb-cursor0 openbox python3-dogtail udisks2 unzip xvfb)
+# debian/lib.sh leaves libxkbcommon out of the aarch64 AppImage, because every
+# desktop has it. This guest is a server image. The x86_64 AppImage bundles it.
+[[ "$guest_arch" != aarch64 ]] || packages+=(libxkbcommon-x11-0)
+
+if [[ -n "$preinstall" ]]; then
+    [[ "$guest_arch" == "$(uname -m)" ]] || { echo "--preinstall needs a $guest_arch host" >&2; exit 2; }
+    prepared_image="$cache/preinstalled-$base_name"
+    if [[ ! -f "$prepared_image" ]]; then
+        qemu-img convert -O raw "$base_image" "$prepared_image.partial"
+        sudo "$script_dir/preinstall.sh" "$prepared_image.partial" "${packages[@]}"
+        qemu-img convert -O qcow2 "$prepared_image.partial" "$prepared_image.qcow2"
+        rm "$prepared_image.partial"
+        mv "$prepared_image.qcow2" "$prepared_image"
+    fi
+    base_image=$prepared_image
 fi
 
 state=$(mktemp -d "${TMPDIR:-/tmp}/usb-creator-qemu-e2e.XXXXXX")
@@ -129,20 +162,7 @@ users:
       - $public_key
 package_update: true
 packages:
-  - at-spi2-core
-  - dbus-x11
-  - dosfstools
-  - imagemagick
-  - libegl1
-  - libfuse2t64
-  - libgl1
-  - libopengl0
-  - libxcb-cursor0
-  - openbox
-  - python3-dogtail
-  - udisks2
-  - unzip
-  - xvfb
+$(printf '  - %s\n' "${packages[@]}")
 runcmd:
   - [ sh, -c, 'systemctl enable --now udisks2.service || true' ]
   - [ cloud-init-per, once, ready, touch, /var/tmp/usb-creator-e2e-ready ]
@@ -158,14 +178,31 @@ fi
 
 accel=tcg
 cpu=max
-if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+smp=4
+if [[ "$guest_arch" == "$(uname -m)" && -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
     accel=kvm
     cpu=host
+    smp=2
 fi
 
-qemu-system-x86_64 \
-    -machine "q35,accel=$accel" \
-    -cpu "$cpu" -smp 2 -m 4096 \
+if [[ "$guest_arch" == aarch64 ]]; then
+    # The arm64 cloud image boots through UEFI only.
+    firmware=
+    for candidate in /usr/share/qemu-efi-aarch64/QEMU_EFI.fd /usr/share/edk2/aarch64/QEMU_EFI.fd; do
+        if [[ -f "$candidate" ]]; then firmware=$candidate; break; fi
+    done
+    test -n "$firmware" || { echo "Missing arm64 UEFI firmware (qemu-efi-aarch64)" >&2; exit 2; }
+    machine=(-machine "virt,gic-version=max,accel=$accel" -bios "$firmware")
+    # Emulating the default pointer authentication algorithm is very slow.
+    [[ "$accel" == kvm ]] || cpu=max,pauth-impdef=on
+else
+    machine=(-machine "q35,accel=$accel")
+fi
+echo "Guest: $guest_arch, accelerator: $accel"
+
+"qemu-system-$guest_arch" \
+    "${machine[@]}" \
+    -cpu "$cpu" -smp "$smp" -m 4096 \
     -display none -serial "file:$artifacts/qemu.log" \
     -drive "if=virtio,format=qcow2,file=$overlay" \
     -drive "if=virtio,format=raw,readonly=on,file=$seed" \
