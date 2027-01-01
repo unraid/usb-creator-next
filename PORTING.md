@@ -299,7 +299,7 @@ the second trap above.
 
 ## Releasing
 
-Push a tag; `.github/workflows/release.yml` builds all three installers signed and
+Push a tag; `.github/workflows/release.yml` builds all the installers signed and
 attaches them to a GitHub Release:
 
 ```bash
@@ -322,7 +322,12 @@ Packaging is upstream's, driven by the branding variables:
 |---|---|---|
 | macOS | `cmake --build build --target dmg` | `Unraid USB Creator-<version>.dmg` |
 | Windows | `cmake --build build --target inno_installer` | `installer/unraid-usb-creator-<version>.exe` |
-| Linux | `./create-appimage.sh` | `*.AppImage` |
+| Linux x86_64 | `./create-appimage.sh` | `*-desktop-x86_64.AppImage` |
+| Linux aarch64 | `debian/release.sh appimages arm64` | `*-desktop-aarch64.AppImage` |
+
+The two Linux builds differ on purpose. x86_64 uses Qt's prebuilt binaries; the arm64 ones need
+glibc 2.38, so aarch64 goes through upstream's release pipeline, which builds Qt in a Debian
+bookworm chroot and runs on glibc 2.36 and newer. CI caches that Qt; a cold run rebuilds it.
 
 Signing is flags, not workflow steps: `-DIMAGER_SIGNED_APP=ON`,
 `-DIMAGER_SIGNING_IDENTITY=…`, `-DIMAGER_NOTARIZE_APP=ON`,

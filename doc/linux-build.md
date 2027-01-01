@@ -29,7 +29,7 @@ we ship and `liburing` 2.2+, yet old enough that the resulting AppImages and
 On the build host:
 
 ```sh
-sudo apt install mmdebstrap dpkg-dev git curl file xz-utils
+sudo apt install mmdebstrap dpkg-dev git curl file gnupg xz-utils
 ```
 
 (`dput` as well, if you set `DPUT_HOST`. Everything else the build needs is
@@ -255,7 +255,9 @@ flags any whose ELF header is the wrong architecture.
 `debian/sync-appimages.sh` then copies the versioned
 `Raspberry_Pi_Imager-<git-describe>-{desktop,cli}-<arch>.AppImage` into
 `.debian/appimages/<arch>/` and points the stable `rpi-imager-<arch>.AppImage`
-symlinks at them.
+symlinks at them. The desktop file carries the brand's name instead
+(`Unraid_USB_Creator-…` by default), and only files of the brand selected by
+`IMAGER_BRAND` are considered, so outputs of both brands can share a checkout.
 
 ### 5. Binary packages
 

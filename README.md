@@ -6,7 +6,7 @@ Writes Unraid OS to a USB flash drive, and personalises it before first boot —
 server name, network configuration and Wi-Fi — so the server comes up ready on
 your network.
 
-- Download for Windows, macOS and Linux from the
+- Download for Windows, macOS and Linux (x86_64 and aarch64) from the
   [releases page](https://github.com/unraid/usb-creator-next/releases).
 - New to Unraid? Start with the
   [Unraid documentation](https://docs.unraid.net/unraid-os/getting-started/).
@@ -32,7 +32,7 @@ automatically. To add it, run the matching script from the root of the drive:
 |---|---|
 | Windows | `make_bootable.bat` (as administrator) |
 | macOS | `make_bootable_mac` |
-| Linux | `make_bootable_linux` |
+| Linux (x86_64 only) | `make_bootable_linux` |
 
 ## Development
 

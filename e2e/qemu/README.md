@@ -59,7 +59,15 @@ Prerequisites on an Ubuntu host:
 
 ```bash
 sudo apt-get install cloud-image-utils curl mtools openssh-client parted qemu-system-x86 qemu-utils zip zstd
+# For an aarch64 AppImage, instead of qemu-system-x86:
+sudo apt-get install qemu-system-arm qemu-efi-aarch64
 ```
+
+The guest has the AppImage's architecture. It uses KVM when the host has the same
+architecture and `/dev/kvm` is writable, and is emulated otherwise. On a host
+without KVM, add `--preinstall` (and the `cloud-guest-utils` package): it installs
+the guest's packages into a copy of the disk image before booting it, which saves
+15 minutes or more. It needs `sudo` and a host of the guest's architecture.
 
 Build the AppImage and development image, then run:
 
@@ -98,6 +106,7 @@ uploaded.
 The runner refuses to start unless every mutable disk path is inside its newly
 created temporary directory. The guest receives only its copy-on-write system
 disk and the newly created target image. No host block device is passed through.
+`--preinstall` attaches a copy of the guest's disk image to a loop device, as root.
 
 ## macOS coverage
 

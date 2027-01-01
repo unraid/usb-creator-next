@@ -18,8 +18,18 @@ DEST="$APPIMAGE_ROOT/$ARCH"
 pick_in_dir() {
 	_dir=$1
 	_pattern=$2
+	_skip=${3:-}
+	# UNRAID: skip symlinks. create-appimage.sh leaves unversioned ones beside
+	# the real output, and the brand-neutral desktop pattern below matches them.
+	# Names matching the optional third argument are skipped too.
 	# shellcheck disable=SC2086
-	ls -1t $_dir/$_pattern 2>/dev/null | head -1
+	ls -1t $_dir/$_pattern 2>/dev/null | while IFS= read -r _f; do
+		[ -L "$_f" ] && continue
+		# shellcheck disable=SC2254
+		case "${_f##*/}" in $_skip) continue ;; esac
+		printf '%s\n' "$_f"
+		break
+	done
 }
 
 IMG_ARCH=$(deb_to_image_arch "$ARCH")
@@ -47,18 +57,31 @@ copy_one() {
 	echo "sync-appimages: $dest_name -> $DEST/$(basename "$src")"
 }
 
-DESKTOP=$(pick_in_dir "$SRC_DIR" "Raspberry_Pi_Imager-*-desktop-${IMG_ARCH}.AppImage")
+# UNRAID: the desktop AppImage is named after the brand (IMAGER_APPIMAGE_NAME),
+# and outputs of both brands can sit side by side, so only accept one of the
+# brand being built. A branded build is any name but upstream's, which keeps the
+# product name out of this script. The CLI build is not rebranded.
+BRAND=${IMAGER_BRAND:-unraid}
+pick_desktop() {
+	if [ "$BRAND" = unraid ]; then
+		pick_in_dir "$1" "*-desktop-${IMG_ARCH}.AppImage" "Raspberry_Pi_Imager-*"
+	else
+		pick_in_dir "$1" "Raspberry_Pi_Imager-*-desktop-${IMG_ARCH}.AppImage"
+	fi
+}
+
+DESKTOP=$(pick_desktop "$SRC_DIR")
 CLI=$(pick_in_dir "$SRC_DIR" "Raspberry_Pi_Imager-*-cli-${IMG_ARCH}.AppImage")
 
 # Fall back to files already placed in the cache directory.
 if [ -z "$DESKTOP" ]; then
-	DESKTOP=$(pick_in_dir "$DEST" "Raspberry_Pi_Imager-*-desktop-${IMG_ARCH}.AppImage")
+	DESKTOP=$(pick_desktop "$DEST")
 fi
 if [ -z "$CLI" ]; then
 	CLI=$(pick_in_dir "$DEST" "Raspberry_Pi_Imager-*-cli-${IMG_ARCH}.AppImage")
 fi
 
-copy_one desktop "$DESKTOP" "rpi-imager-${IMG_ARCH}.AppImage"
+copy_one "desktop ($BRAND brand)" "$DESKTOP" "rpi-imager-${IMG_ARCH}.AppImage"
 copy_one cli "$CLI" "rpi-imager-cli-${IMG_ARCH}.AppImage"
 
 echo "sync-appimages: ready in $DEST"

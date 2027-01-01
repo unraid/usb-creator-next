@@ -81,7 +81,6 @@ fi
 
 _KEYRING=$(mmdebstrap_stage_keyring "$ARCH") || exit 1
 _KEYRING_STAGE=$(dirname "$_KEYRING")
-_KEYRING_CACHE_ABS=$(keyring_cache_dir)
 _HOOK_ROOT=$(mmdebstrap_stage_hook_tree) || exit 1
 _BOOTSTRAP_URI=$(mmdebstrap_bootstrap_uri "$ARCH") || exit 1
 
@@ -107,7 +106,7 @@ cat >"$_CUSTOMIZE_HOOK" <<EOF
 set -eu
 root=\$1
 export DEBIAN_FRONTEND=noninteractive
-export KEYRING_CACHE='$_KEYRING_CACHE_ABS'
+export KEYRING_CACHE='$_HOOK_ROOT/keyrings'
 export CHROOT_DIST='$CHROOT_DIST'
 export DEBIAN_MIRROR='$DEBIAN_MIRROR'
 export RASPBIAN_MIRROR='$RASPBIAN_MIRROR'
