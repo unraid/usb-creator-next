@@ -299,7 +299,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux AppImage
+    name: Linux AppImage (x86_64)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -380,3 +380,77 @@ jobs:
           name: linux-build-log
           path: build.log
           if-no-files-found: warn
+
+  # aarch64 is built by upstream's own release pipeline (doc/linux-build.md)
+  # rather than a copy of the x86_64 job above. Qt's prebuilt arm64 binaries
+  # need glibc 2.38, which rules out Debian 12, Ubuntu 22.04 and Raspberry Pi OS
+  # bookworm; the pipeline builds Qt itself in a bookworm chroot (glibc 2.36).
+  linux-arm64:
+    name: Linux AppImage (aarch64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The first line is what the pipeline needs on the host; everything it
+      # compiles with is installed inside the chroot. The rest is for the smoke
+      # test: the libraries a desktop provides and the AppImage does not bundle.
+      - name: Install host tools
+        timeout-minutes: 20
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            curl dpkg-dev file git gnupg mmdebstrap uidmap xz-utils \
+            libegl1 libfontconfig1 libgl1 libopengl0 libwayland-cursor0 \
+            libwayland-egl1 libxkbcommon-x11-0 xauth xvfb
+          # Ubuntu 24.04 denies mounts in unprivileged user namespaces, which is
+          # how the rootless chroot works.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Building Qt dominates a cold run. Keyed on everything that decides what
+      # comes out of it, so a stale tree is never reused.
+      - name: Cache Qt
+        uses: actions/cache@v4
+        with:
+          path: .debian/qt/arm64
+          key: qt-bookworm-arm64-${{ hashFiles('qt/**', 'debian/chroot-packages', 'debian/ensure-qt.sh') }}
+
+      - name: Build AppImage
+        run: debian/release.sh appimages arm64
+
+      # The pipeline also builds upstream's CLI AppImage, which this project does
+      # not ship. -type f skips the unversioned symlinks, as in the job above.
+      - name: Collect AppImage
+        run: |
+          mkdir -p dist
+          find . -maxdepth 1 -name '*-desktop-aarch64.AppImage' -type f -exec cp {} dist/ \;
+          ls -l dist/
+
+      # The QEMU E2E job covers x86_64 only, so start the packaged app here.
+      - name: Capture native UI smoke evidence
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          USB_CREATOR_CAPTURE_ID: ${{ github.sha }}-${{ github.run_id }}
+        run: |
+          ./src/unraid/tools/make-dev-image.sh
+          UNRAID_DEV_IMAGE="$PWD/build/unraid-dev-image.zip" \
+            timeout 120 xvfb-run -a dist/*.AppImage \
+            --enable-language-selection --e2e-capture-dir build/e2e-native/linux-aarch64
+          python3 e2e/docs/verify_manifest.py \
+            build/e2e-native/linux-aarch64/manifest.jsonl --expected-frames 2
+
+      - name: Upload Linux aarch64 UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64-ui-evidence
+          path: build/e2e-native/linux-aarch64
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage-aarch64
+          path: dist/*.AppImage
+          if-no-files-found: error
