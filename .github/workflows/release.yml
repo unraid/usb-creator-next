@@ -46,10 +46,28 @@ jobs:
           fi
           ls -lh release/
 
-      - name: Create release
-        uses: softprops/action-gh-release@v2
+      # The release stays a draft until every installer is attached, and is
+      # published once, by the next step. With GitHub's release immutability
+      # setting on, nothing can be added to a published release. Without
+      # `draft: true` the action publishes a pre-release before it uploads.
+      - name: Create draft release
+        id: release
+        # Pinned: this job relies on how this version handles `draft` and on
+        # its `id` output.
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: release/*
+          # No installers collected means no release, not an empty one.
+          fail_on_unmatched_files: true
           generate_release_notes: true
+          draft: true
           # Pre-release for any tag carrying a suffix such as -rc.1 or -beta.2.
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') }}
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+        run: |
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -F draft=false --jq .html_url
