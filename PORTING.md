@@ -311,6 +311,10 @@ The tag name is also the version the app reports, because the build derives it f
 `git describe` — so tag names are user-visible. A tag containing `-rc` or `-beta` is
 published as a pre-release.
 
+The release is a draft until all three installers are attached, then it is published
+once. If a run fails and leaves a draft, delete that draft before you push the same tag
+again at another commit; a re-run reuses the draft with its first notes.
+
 Release reuses `build.yml` via `workflow_call` rather than duplicating it, so CI and
 release cannot drift. `build.yml` alone (push/PR) produces the same artifacts unsigned.
 
